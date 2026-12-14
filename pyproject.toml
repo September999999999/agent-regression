@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77,<83"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-regression"
+version = "0.1.0"
+description = "Check that test reports still cover bugs your team has fixed."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = []
+keywords = ["testing", "junit", "pytest", "regression", "coding-agents"]
+
+[project.urls]
+Repository = "https://github.com/September999999999/agent-regression"
+Issues = "https://github.com/September999999999/agent-regression/issues"
+
+[project.scripts]
+agent-regression = "agent_regression.guard.cli:main"
+
+[tool.setuptools]
+packages = ["agent_regression.guard"]
+include-package-data = false

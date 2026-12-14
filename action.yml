@@ -1,0 +1,28 @@
+name: Agent Regression
+description: Check that this CI report covers previously fixed bugs.
+inputs:
+  cases:
+    description: Reviewed JSON case file or directory
+    required: true
+  report:
+    description: JUnit XML or JSON test report
+    required: true
+  baseline:
+    description: Optional prior report to show lost and recovered tests
+    required: false
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Check historical regressions
+      shell: bash
+      env:
+        CASE_PATH: ${{ inputs.cases }}
+        REPORT_PATH: ${{ inputs.report }}
+        PRIOR_PATH: ${{ inputs.baseline }}
+      run: |
+        set -euo pipefail
+        args=(check --format markdown)
+        if [[ -n "$PRIOR_PATH" ]]; then args+=(--baseline "$PRIOR_PATH"); fi
+        python3 -I "$GITHUB_ACTION_PATH/scripts/pack.py" "$RUNNER_TEMP/agent-regression.pyz"
+        python3 -I "$RUNNER_TEMP/agent-regression.pyz" "${args[@]}" -- "$CASE_PATH" "$REPORT_PATH" | tee -a "$GITHUB_STEP_SUMMARY"

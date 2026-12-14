@@ -1,0 +1,13 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests">
+  <testsuite name="pytest" errors="0" failures="1" skipped="0" tests="3">
+    <testcase classname="test_checkout" name="test_free_shipping_at_threshold">
+      <failure message="assert 499 == 0&#10; +  where 499 = shipping_cents(5000)">test_checkout.py:5: in test_free_shipping_at_threshold
+    assert shipping_cents(5000) == 0
+E   assert 499 == 0
+E    +  where 499 = shipping_cents(5000)</failure>
+    </testcase>
+    <testcase classname="test_checkout" name="test_shipping_below_threshold" />
+    <testcase classname="test_checkout" name="test_shipping_above_threshold" />
+  </testsuite>
+</testsuites>

@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<testsuites name="pytest tests">
+  <testsuite name="pytest" errors="0" failures="0" skipped="0" tests="3">
+    <testcase classname="test_checkout" name="test_free_shipping_at_threshold" />
+    <testcase classname="test_checkout" name="test_shipping_below_threshold" />
+    <testcase classname="test_checkout" name="test_shipping_above_threshold" />
+  </testsuite>
+</testsuites>
