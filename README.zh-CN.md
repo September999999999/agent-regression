@@ -1,7 +1,8 @@
 <h1 align="center">Agent Regression</h1>
 
 <p align="center">
-  <strong>在代码评审中发现 AI 编程助手漏跑的回归测试。</strong>
+  <strong>AI 助手说「1,000 个测试，全过了。」</strong><br>
+  <strong>用户问「我只点了一次支付，怎么扣了两次钱？」</strong>
 </p>
 
 <p align="center">
@@ -15,29 +16,37 @@
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-[快速开始](#快速开始) · [安装](#安装) · [完整示例](#完整示例) · [GitHub Actions](#github-actions) · [命令参考](#命令参考) · [参与贡献](#参与贡献)
+**Agent Regression 在 PR 合并前，找出 AI 漏跑的关键回归测试。** 给它一份修复前的失败报告和一份修复后的通过报告，它就能在以后的 CI 里逐条核对这些测试。支持 JUnit XML 和 JSON。
 
-Agent Regression 提供离线命令行工具和 GitHub Action。它从修复前后的两份测试报告中找出曾经复现故障的测试，再检查后续报告里这些测试是否仍然通过。
+假设支付请求超时，系统自动重试，顾客被扣了两次钱。你修好这个 Bug，还加了一条测试。几周后，AI 提交了新改动。**主分支和 PR 都是 1,000 项通过，0 项失败。** 打开两份报告，差别只有一条。
 
-假设商店承诺**满 50 美元免运费**。AI 编程助手测了 40 美元和 60 美元的订单，两项都通过了。可当初发现问题的测试恰好是 50 美元的订单。这次漏跑了它，工具就会指出具体的测试名。
+```diff
+  其余 999 项不变
+- test_retry_charges_once
++ test_receipt_logo
+```
+
+收据上的 Logo 显示正常。可支付超时再试一次，还会扣两次钱吗？
 
 ```text
 Agent Regression · BLOCK
-1 case(s) · 3 required test(s) · 2 reported
+1 case(s) · 1 required test(s) · 1000 reported
 1 lost · 0 recovered (case/test pairs)
-  MISSING   checkout-42 · target · test_checkout::test_free_shipping_at_threshold (lost)
+  MISSING   payments-42 · target · test_retry_charges_once (lost)
 ```
+
+[快速开始](#快速开始) · [安装](#安装) · [完整示例](#完整示例) · [GitHub Actions](#github-actions) · [命令参考](#命令参考) · [参与贡献](#参与贡献)
 
 ## 快速开始
 
-使用 **Python 3.10 或更高版本**和 curl 运行模拟演示。工具下载后即可离线使用，无需安装第三方运行时依赖，也无需 API 密钥或调用模型。
+只需 **Python 3.10+** 和 curl。单文件工具下载后即可离线运行，无需安装依赖、配置 API 密钥或调用模型。
 
 ```sh
 curl -fsSLO https://github.com/September999999999/agent-regression/releases/download/v0.1.0/agent-regression.pyz
-python3 agent-regression.pyz demo
+python3 agent-regression.pyz --version
 ```
 
-演示先显示漏测时的 `BLOCK`，再显示补跑后的 `PASS`。演示命令本身正常结束，退出码为 `0`。
+已有同一故障修复前后的测试报告？按[接入指南](docs/integration.md)生成第一份必跑清单。想先看看两份全绿报告有什么不同？直接运行下面的[支付示例](#完整示例)。
 
 ## 安装
 
@@ -55,50 +64,61 @@ agent-regression --version
 
 ## 完整示例
 
-源码仓库包含虚构商店的[四份真实 pytest 报告](examples/checkout/README.md)。以下命令直接使用源码，无需安装命令行工具。
+下面用模拟 JSON 报告复现漏测。所有操作都在本地完成，不会发起支付请求。先下载上面的单文件工具，再在同一个 Bash 或 zsh 终端中依次运行。
+
+<details>
+<summary><strong>准备数据 · 展开并复制这段命令，生成五份模拟报告</strong></summary>
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/September999999999/agent-regression.git
-cd agent-regression
+work=$(mktemp -d)
+python3 - "$work" <<'PYTHON'
+import json, sys
+from pathlib import Path
+
+def report(file, tests):
+    rows = [{"id": key, "status": status} for key, status in tests.items()]
+    (Path(sys.argv[1]) / file).write_text(json.dumps({"tests": rows}))
+
+other = {f"test_{i}": "passed" for i in range(999)}
+retry = {"test_retry_charges_once": "passed"}
+report("before.json", {"test_retry_charges_once": "failed"})
+report("after.json", retry)
+report("main.json", other | retry)
+report("pr.json", other | {"test_receipt_logo": "passed"})
+report("fixed.json", other | {"test_receipt_logo": "passed"} | retry)
+PYTHON
 ```
 
-### 1. 记录一次已确认的修复
+</details>
 
-使用同一种报告格式，在修复前后的代码上运行同一组测试，包括新增的回归测试。先人工核实失败原因。本例中，旧代码会向订单金额恰好为 50 美元的顾客收取运费。
+### 1. 记住那条抓到重复扣款的测试
+
+`test_retry_charges_once` 在修复前失败，修复后通过。`learn` 把它记为目标测试。实际项目中，先核实失败原因，再审核生成的案例文件。
 
 ```sh
-python3 -m agent_regression.guard learn \
-  examples/checkout/before.xml examples/checkout/after.xml \
-  --name checkout-42 -o .local/cases/checkout-42.json
+python3 agent-regression.pyz learn "$work/before.json" "$work/after.json" \
+  --name payments-42 -o "$work/case.json"
 ```
 
-| 测试 | 修复前 | 修复后 | 后续检查中的角色 |
-| --- | --- | --- | --- |
-| 低于免邮门槛 | 通过 | 通过 | 保护测试 |
-| 恰好达到门槛 | 失败 | 通过 | 目标测试 |
-| 高于免邮门槛 | 通过 | 通过 | 保护测试 |
+### 2. 检查这份全绿的 PR
 
-目标测试和保护测试都必须通过。把生成的 JSON 提交到项目之前，请先审核测试清单。命令不会覆盖已有文件，重复运行时可直接复用案例，或指定新的输出路径。
-
-### 2. 发现漏测
-
-下面的检查**预期返回退出码 1**。这份报告中两项测试都通过了，但缺少复现原始故障的目标测试。
+主分支测了支付重试，PR 把它换成了收据 Logo 测试。两份报告的通过数完全相同。以下命令会指出缺少的测试，**预期退出码为 1**。
 
 ```sh
-python3 -m agent_regression.guard check \
-  .local/cases/checkout-42.json examples/checkout/partial.xml \
-  --baseline examples/checkout/after.xml
+python3 agent-regression.pyz check "$work/case.json" "$work/pr.json" \
+  --baseline "$work/main.json"
 ```
 
-### 3. 验证补跑结果
+### 3. 补跑那一条
 
-补跑后，三项必跑测试和一项新增测试全部通过。命令返回 `0`，并在 Markdown 报告中标出恢复的那项测试。
+两条测试都保留。现在共 1,001 项通过，报告显示 `1 recovered`，退出码为 `0`。
 
 ```sh
-python3 -m agent_regression.guard check \
-  .local/cases/checkout-42.json examples/checkout/current.xml \
-  --baseline examples/checkout/partial.xml --format markdown
+python3 agent-regression.pyz check "$work/case.json" "$work/fixed.json" \
+  --baseline "$work/pr.json" --format markdown
 ```
+
+漏测意味着这份报告无法确认重复扣款是否已被防住。要判断 Bug 有没有复发，仍需运行那条测试。
 
 ## GitHub Actions
 

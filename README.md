@@ -1,7 +1,8 @@
 <h1 align="center">Agent Regression</h1>
 
 <p align="center">
-  <strong>Catch missing regression tests in AI-assisted pull requests.</strong>
+  <strong>“All 1,000 tests passed,” says your AI agent.</strong><br>
+  <strong>“I clicked Pay once. Why was I charged twice?”</strong>
 </p>
 
 <p align="center">
@@ -15,29 +16,37 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-[Quick start](#quick-start) · [Installation](#installation) · [Example](#example) · [GitHub Actions](#github-actions) · [CLI reference](#cli-reference) · [Contributing](#contributing)
+**Agent Regression flags missing tests before you merge an AI-generated PR.** Give it the test reports from before and after a bug fix. It checks future JUnit XML or JSON reports for the exact tests that caught that bug.
 
-Agent Regression is an offline CLI and GitHub Action. Give it the test reports from before and after a bug fix. It records which tests caught the bug and checks that those tests still pass in later runs.
+Imagine a payment times out. The app retries and charges the customer twice. You fix it and add a test. Weeks later, your coding agent opens a PR. **Both main and the PR show 1,000 passed, 0 failed.** Here's what changed.
 
-Suppose shipping is free on orders of **50 dollars or more**. A coding agent tests orders of 40 and 60 dollars. Both pass. The report omits the test for exactly 50 dollars that caught the original bug.
+```diff
+  999 unchanged tests
+- test_retry_charges_once
++ test_receipt_logo
+```
+
+Would you merge a payment change on the strength of a passing logo test?
 
 ```text
 Agent Regression · BLOCK
-1 case(s) · 3 required test(s) · 2 reported
+1 case(s) · 1 required test(s) · 1000 reported
 1 lost · 0 recovered (case/test pairs)
-  MISSING   checkout-42 · target · test_checkout::test_free_shipping_at_threshold (lost)
+  MISSING   payments-42 · target · test_retry_charges_once (lost)
 ```
+
+[Quick start](#quick-start) · [Installation](#installation) · [Example](#example) · [GitHub Actions](#github-actions) · [CLI reference](#cli-reference) · [Contributing](#contributing)
 
 ## Quick start
 
-Run the simulated checkout demo with **Python 3.10+** and curl. Once downloaded, the CLI runs offline with no third-party runtime dependencies, API keys or model calls.
+All you need is **Python 3.10+** and curl. Once downloaded, the single-file CLI runs offline with no third-party dependencies, API keys or model calls.
 
 ```sh
 curl -fsSLO https://github.com/September999999999/agent-regression/releases/download/v0.1.0/agent-regression.pyz
-python3 agent-regression.pyz demo
+python3 agent-regression.pyz --version
 ```
 
-The demo shows `BLOCK` when the boundary test is missing and `PASS` when it returns. The demo itself exits with code `0`.
+Already have reports from a bug fix? [Build your first case](docs/integration.md#learn-the-case). Otherwise, [try the payment example](#example) with the portable CLI.
 
 ## Installation
 
@@ -55,50 +64,61 @@ agent-regression --version
 
 ## Example
 
-The source checkout includes [four captured pytest reports](examples/checkout/README.md) for a fictional store. You can run this example without installing the CLI.
+Reproduce the missing test with simulated JSON reports. Everything runs locally. No payment requests are made. Download the portable CLI above, then run the steps in the same Bash or zsh session.
+
+<details>
+<summary><strong>Set up the example · Expand and run this snippet to generate five reports</strong></summary>
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/September999999999/agent-regression.git
-cd agent-regression
+work=$(mktemp -d)
+python3 - "$work" <<'PYTHON'
+import json, sys
+from pathlib import Path
+
+def report(file, tests):
+    rows = [{"id": key, "status": status} for key, status in tests.items()]
+    (Path(sys.argv[1]) / file).write_text(json.dumps({"tests": rows}))
+
+other = {f"test_{i}": "passed" for i in range(999)}
+retry = {"test_retry_charges_once": "passed"}
+report("before.json", {"test_retry_charges_once": "failed"})
+report("after.json", retry)
+report("main.json", other | retry)
+report("pr.json", other | {"test_receipt_logo": "passed"})
+report("fixed.json", other | {"test_receipt_logo": "passed"} | retry)
+PYTHON
 ```
 
-### 1. Record a confirmed fix
+</details>
 
-Run the same test IDs with the same reporter on both versions, including the new regression test. Review why the test failed. In this example, the store charged shipping on orders of exactly 50 dollars.
+### 1. Capture the test that caught the double charge
+
+`test_retry_charges_once` failed before the fix and passed afterward. The `learn` command records it as a target. For a real fix, confirm the failure cause and review the generated case.
 
 ```sh
-python3 -m agent_regression.guard learn \
-  examples/checkout/before.xml examples/checkout/after.xml \
-  --name checkout-42 -o .local/cases/checkout-42.json
+python3 agent-regression.pyz learn "$work/before.json" "$work/after.json" \
+  --name payments-42 -o "$work/case.json"
 ```
 
-| Test | Before | After | Role in future runs |
-| --- | --- | --- | --- |
-| Below the threshold | Pass | Pass | Guard |
-| Exactly at the threshold | Fail | Pass | Target |
-| Above the threshold | Pass | Pass | Guard |
+### 2. Check the green PR
 
-Both targets and guards must pass in future reports. Review the generated JSON before committing it to your project. The CLI refuses to overwrite a case. On repeat runs, reuse the file or choose a new output path.
-
-### 2. Detect an omitted test
-
-The following check **intentionally exits with code 1**. The report contains two passing tests and omits the target.
+The PR traded the retry test for a receipt logo test. The pass count stayed the same. The check names the missing test and **intentionally exits with code 1**.
 
 ```sh
-python3 -m agent_regression.guard check \
-  .local/cases/checkout-42.json examples/checkout/partial.xml \
-  --baseline examples/checkout/after.xml
+python3 agent-regression.pyz check "$work/case.json" "$work/pr.json" \
+  --baseline "$work/main.json"
 ```
 
-### 3. Verify the next run
+### 3. Run the missing test
 
-All three required tests and one additional test pass. The check exits with code `0` and reports one recovered test.
+Keep both tests. With all 1,001 tests passing, the check reports `1 recovered` and exits with code `0`.
 
 ```sh
-python3 -m agent_regression.guard check \
-  .local/cases/checkout-42.json examples/checkout/current.xml \
-  --baseline examples/checkout/partial.xml --format markdown
+python3 agent-regression.pyz check "$work/case.json" "$work/fixed.json" \
+  --baseline "$work/pr.json" --format markdown
 ```
+
+A missing test means the PR left the payment retry unverified. Run that test to find out whether the bug actually returned.
 
 ## GitHub Actions
 
